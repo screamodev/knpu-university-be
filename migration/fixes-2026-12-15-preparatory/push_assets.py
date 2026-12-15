@@ -37,6 +37,31 @@ FILES = HERE / 'files'
 FILES_MAP = HERE / 'files.map.json'
 UA = 'Mozilla/5.0'
 
+# У python:3.12-slim немає таблиці mime-типів, і `mimetypes` не знає .docx — загрузчик тоді підставляє
+# application/pdf (так розклад на проді отримав тип PDF). Тому типи задані явно.
+MIME = {
+    '.pdf': 'application/pdf',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+
+
+def mime_for(name: str) -> str:
+    return MIME.get(Path(name).suffix.lower()) or mimetypes.guess_type(name)[0] or 'application/octet-stream'
+
+
+def fix_types(directus: Directus, mapping: dict, present: set[str], dry_run: bool) -> None:
+    """Файли, що вже на цілі, але з хибним типом, — виправити (ідемпотентно)."""
+    for file_id, meta in mapping.items():
+        if file_id not in present:
+            continue
+        want = mime_for(meta['name'])
+        have = (directus.get(f'/files/{file_id}?fields=type') or {}).get('type')
+        if have == want:
+            continue
+        print(f'  ~ {meta["name"]}: тип {have} → {want}', file=sys.stderr)
+        if not dry_run:
+            directus.request('PATCH', f'/files/{file_id}', payload={'type': want})
+
 
 def fetch_from_drive(drive_id: str) -> bytes:
     url = f'https://drive.usercontent.google.com/download?id={drive_id}&export=download'
@@ -93,6 +118,7 @@ def main() -> int:
     todo = [(file_id, meta) for file_id, meta in mapping.items() if file_id not in present]
     print(f'{len(mapping)} у карті · {len(present)} уже на цілі · {len(todo)} залити',
           file=sys.stderr)
+    fix_types(directus, mapping, present, args.dry_run)
     if args.dry_run or not todo:
         for file_id, meta in todo:
             print(f'  {file_id}  {meta["name"]}')
@@ -107,7 +133,7 @@ def main() -> int:
             print(f'  ! {name}: {exc}', file=sys.stderr)
             failed += 1
             continue
-        content_type = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+        content_type = mime_for(name)
         try:
             upload_with_retry(directus, content, name, content_type, args.folder, file_id=file_id)
         except (urllib.error.HTTPError, OSError) as exc:
