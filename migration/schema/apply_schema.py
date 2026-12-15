@@ -688,6 +688,11 @@ RELATIONS = [
 ]
 
 # Extra `documents.section` options this pass introduces.
+# Підзаголовок групи був 120 знаків; кафедри в альтернативних дисциплінах (правка 15.12) довші:
+# дисципліну «Основи здоров’язбереження та домедична допомога» ведуть дві кафедри, обидві назви
+# стоять над нею в одному підзаголовку.
+GROUP_LENGTH = 255
+
 NEW_DOCUMENT_SECTIONS = [
     {'text': 'Ліцензія університету', 'value': 'licenses'},
     {'text': 'Нагороди та відзнаки', 'value': 'awards'},
@@ -718,6 +723,8 @@ NEW_DOCUMENT_SECTIONS = [
     {'text': 'Вільний вибір — розклад занять (бакалавр)', 'value': 'free-choice-bachelor-schedule'},
     {'text': 'Вільний вибір — силабуси (магістр)', 'value': 'free-choice-master-syllabi'},
     {'text': 'Вільний вибір — розклад занять (магістр)', 'value': 'free-choice-master-schedule'},
+    {'text': 'Альтернативні навчальні дисципліни — заочна форма',
+     'value': 'alternative-disciplines-part-time'},
     {'text': 'Рейтингове оцінювання науково-педагогічних працівників', 'value': 'staff-rating'},
     {'text': 'Спортивний клуб', 'value': 'sports-club'},
     {'text': 'Звіти Студентського Парламенту', 'value': 'student-council-reports'},
@@ -734,9 +741,9 @@ EXTRA_FIELDS = [
     # іде без підзаголовка, як і раніше.
     ('documents', text_field('group', 'Підзаголовок у списку на сайті — напр. «Денна форма». '
                                       'Порожнє поле: документ показується без підзаголовка.',
-                             width='half', length=120)),
+                             width='half', length=GROUP_LENGTH)),
     ('documents', text_field('groupEn', 'Той самий підзаголовок англійською.',
-                             width='half', length=120)),
+                             width='half', length=GROUP_LENGTH)),
     # Студентський парламент попросив емблему й загальне фото на сторінку та абзац про
     # нормативну базу з посиланнями над списком документів (правка 13.09).
     # Посилання на інформаційний лист конференції: відділ просив, щоб картка вела на нього
@@ -787,6 +794,19 @@ def ensure_extra_fields(directus: Directus, dry_run: bool) -> None:
         if not dry_run:
             directus.request('POST', f'/fields/{name}', payload=spec)
         cache[name].add(spec['field'])
+
+
+def ensure_group_length(directus: Directus, dry_run: bool) -> None:
+    """Розширити `documents.group`/`groupEn` до GROUP_LENGTH у БД, створених із коротким полем."""
+    for name in ('group', 'groupEn'):
+        current = directus.get(f'/fields/documents/{name}') or {}
+        length = (current.get('schema') or {}).get('max_length')
+        if not length or length >= GROUP_LENGTH:
+            continue
+        print(f'~ field documents.{name}: max_length {length} -> {GROUP_LENGTH}')
+        if not dry_run:
+            directus.request('PATCH', f'/fields/documents/{name}',
+                             payload={'type': 'string', 'schema': {'max_length': GROUP_LENGTH}})
 
 
 def ensure_relations(directus: Directus, dry_run: bool) -> None:
@@ -958,6 +978,7 @@ def main() -> int:
         ensure_collections(directus, args.dry_run)
         ensure_extra_fields(directus, args.dry_run)
         ensure_relations(directus, args.dry_run)
+        ensure_group_length(directus, args.dry_run)
         ensure_document_sections(directus, args.dry_run)
         ensure_select_choices(directus, 'static_pages', 'slug', STATIC_PAGE_SLUGS, args.dry_run)
         ensure_select_choices(directus, 'structure_pages', 'unit_slug', STRUCTURE_UNITS, args.dry_run)
